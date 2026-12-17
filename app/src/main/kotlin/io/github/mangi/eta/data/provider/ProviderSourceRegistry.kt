@@ -25,7 +25,6 @@ internal object ProviderSourceRegistry {
         ProviderSourceTypes.SILICONFLOW,
         ProviderSourceTypes.OPENROUTER,
         ProviderSourceTypes.MISTRAL,
-        ProviderSourceTypes.ZAKOPROXY,
     )
 
     fun normalize(sourceType: String?): String {
@@ -99,7 +98,6 @@ internal object ProviderSourceRegistry {
             BuiltinProviders.STEPFUN_ID -> ProviderSourceTypes.STEPFUN
             BuiltinProviders.SILICONFLOW_ID -> ProviderSourceTypes.SILICONFLOW
             BuiltinProviders.OPENROUTER_ID -> ProviderSourceTypes.OPENROUTER
-            BuiltinProviders.ZAKOPROXY_ID -> ProviderSourceTypes.ZAKOPROXY
             else -> null
         }
 
