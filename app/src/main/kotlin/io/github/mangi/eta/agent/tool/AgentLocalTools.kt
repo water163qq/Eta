@@ -37,6 +37,8 @@ import io.github.mangi.eta.agent.tool.device.AppLaunchTools
 import io.github.mangi.eta.agent.tool.device.DeviceContextTool
 import io.github.mangi.eta.agent.tool.device.GuiInteractionTools
 import io.github.mangi.eta.agent.tool.device.InvalidToolArgumentException
+import io.github.mangi.eta.agent.frida.FridaToolExecutor
+import io.github.mangi.eta.agent.reverse.ReverseToolExecutor
 import io.github.mangi.eta.agent.web.AgentWebTools
 import io.github.mangi.eta.agent.web.WebHttpTransport
 import io.github.mangi.eta.config.Prefs
@@ -170,6 +172,8 @@ internal class AgentLocalTools(
         setActiveDisplayId = { activeDisplayId = it },
         checkCancellation = ::checkCancellation,
     )
+    private val reverseToolExecutor = ReverseToolExecutor(context)
+    private val fridaToolExecutor = FridaToolExecutor(context)
     private val skillTools = AgentSkillTools(
         skillIndexService = skillIndexService,
         skillLoader = skillLoader,
@@ -231,6 +235,15 @@ internal class AgentLocalTools(
             if (!isToolEnabled(toolCall.name) || (effectiveName != toolCall.name && !isToolEnabled(effectiveName))) {
                 return@runCatching AgentModelClient.ToolResult(
                     content = errorResult("TOOL_DISABLED", "工具 ${toolCall.name} 已在工具列表中关闭，本次未执行"),
+                )
+            }
+            val permissionMode = ToolPermissionPolicy.current(context)
+            if (!ToolPermissionPolicy.isAllowed(permissionMode, effectiveName)) {
+                return@runCatching textResult(
+                    errorResult(
+                        "TOOL_PERMISSION_DENIED",
+                        "当前权限模式「${permissionMode.label}」不允许执行工具 $effectiveName；可在对话页右上角「更多 → 权限模式」切换为完全权限",
+                    ),
                 )
             }
             deviceToolPermissionError(effectiveName)?.let { return@runCatching it }
@@ -324,6 +337,8 @@ internal class AgentLocalTools(
                     },
                 )
                 in AgentFileToolCatalog.names -> terminalToolResult { terminalController.fileToolResult(effectiveName, args) }
+                "reverse" -> textResult(terminalTool { reverseToolExecutor.execute(args) })
+                "frida" -> textResult(terminalTool { fridaToolExecutor.execute(args) })
                 "memory_get" -> textResult(memoryGet(args))
                 "memory_write" -> textResult(memoryWrite(args))
                 "skills_list" -> textResult(skillTools.list(args))

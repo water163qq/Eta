@@ -690,6 +690,7 @@ fun AgentAppRoot(
                 onAction = { action ->
                     when (action) {
                         AgentSkillsAction.NavigateBack -> onPop()
+                        AgentSkillsAction.Refresh -> skills.refreshSkills()
                         is AgentSkillsAction.ImportZip -> skills.importSkillZip(action.uri)
                         AgentSkillsAction.ConfirmZipReplacement -> skills.confirmSkillZipReplacement()
                         AgentSkillsAction.CancelZipReplacement -> skills.cancelSkillZipReplacement()

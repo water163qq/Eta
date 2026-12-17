@@ -76,7 +76,7 @@ internal class McpRunSnapshot(
             val loaded = mutableListOf<Pair<McpServerSetting, String?>>()
             val now = System.currentTimeMillis()
             McpServerRepository.enabledServers().forEach { configured ->
-                val bearerToken = runCatching {
+                val bearerToken = if (configured.isStdio) null else runCatching {
                     McpOAuthManager.resolveAccessToken(configured)
                 }.getOrElse { failure ->
                     if (failure is McpOAuthException) {
@@ -168,6 +168,7 @@ internal class McpToolExecutor(
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
     private val lifecycleLock = Any()
     private val clients = mutableMapOf<String, McpHttpClient>()
+    private val stdioClients = mutableMapOf<String, McpStdioClient>()
     private var closed = false
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
@@ -194,9 +195,12 @@ internal class McpToolExecutor(
         val closing = synchronized(lifecycleLock) {
             if (closed) return
             closed = true
-            clients.values.toList().also { clients.clear() }
+            val http = clients.values.toList().also { clients.clear() }
+            val stdio = stdioClients.values.toList().also { stdioClients.clear() }
+            http to stdio
         }
-        closing.forEach { runCatching { it.close() } }
+        closing.first.forEach { runCatching { it.close() } }
+        closing.second.forEach { runCatching { it.close() } }
     }
 
     private fun executeCatalogSearch(argumentsJson: String): AgentModelClient.ToolResult {
@@ -234,26 +238,38 @@ internal class McpToolExecutor(
     }
 
     private fun invokeTool(tool: McpRunTool, arguments: JSONObject): AgentModelClient.ToolResult {
-        if (tool.server.authorizationType == McpAuthorizationType.OAUTH && tool.bearerToken.isNullOrBlank()) {
+        if (!tool.server.isStdio && tool.server.authorizationType == McpAuthorizationType.OAUTH && tool.bearerToken.isNullOrBlank()) {
             return failure(
                 code = "MCP_OAUTH_REAUTH_REQUIRED",
                 message = "MCP 服务器「${tool.server.name}」的 OAuth 授权已失效或未完成，请前往「设置 → MCP 服务器」重新授权",
             )
         }
         return runCatching {
-            val client = synchronized(lifecycleLock) {
-                if (closed) return failure("MCP_EXECUTOR_CLOSED", "MCP 工具执行器已关闭")
-                clients[tool.server.id] ?: McpHttpClient(
-                    server = tool.server,
-                    bearerToken = tool.bearerToken,
-                    onUnauthorizedRefresh = if (tool.server.authorizationType == McpAuthorizationType.OAUTH) {
-                        { rejected -> McpOAuthManager.refreshOnUnauthorized(tool.server, rejected) }
-                    } else {
-                        null
-                    },
-                ).also { clients[tool.server.id] = it }
+            val result = if (tool.server.isStdio) {
+                val client = synchronized(lifecycleLock) {
+                    if (closed) return failure("MCP_EXECUTOR_CLOSED", "MCP 工具执行器已关闭")
+                    stdioClients[tool.server.id] ?: McpStdioClient(
+                        server = tool.server,
+                        context = McpServerRepository.appContext(),
+                    ).also { stdioClients[tool.server.id] = it }
+                }
+                client.callTool(tool.definition, arguments)
+            } else {
+                val client = synchronized(lifecycleLock) {
+                    if (closed) return failure("MCP_EXECUTOR_CLOSED", "MCP 工具执行器已关闭")
+                    clients[tool.server.id] ?: McpHttpClient(
+                        server = tool.server,
+                        bearerToken = tool.bearerToken,
+                        onUnauthorizedRefresh = if (tool.server.authorizationType == McpAuthorizationType.OAUTH) {
+                            { rejected -> McpOAuthManager.refreshOnUnauthorized(tool.server, rejected) }
+                        } else {
+                            null
+                        },
+                    ).also { clients[tool.server.id] = it }
+                }
+                client.callTool(tool.definition, arguments)
             }
-            adaptResult(tool, client.callTool(tool.definition, arguments))
+            adaptResult(tool, result)
         }.getOrElse { failure ->
             when {
                 failure is McpOAuthException && failure.requiresReauthorization -> failure(

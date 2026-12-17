@@ -13,9 +13,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import android.app.Activity
+import android.content.Intent
 import io.github.mangi.eta.R
+import io.github.mangi.eta.skillhub.SkillHubStoreActivity
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
@@ -52,6 +56,17 @@ fun AgentSkillsScreen(
     var retainedNotice by remember { mutableStateOf(state.notice) }
     if (state.notice != null) retainedNotice = state.notice
     val operationPending = state.isImporting || state.busySkillId != null
+    val context = LocalContext.current
+    val skillHubLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            onAction(AgentSkillsAction.Refresh)
+        }
+    }
+    val openSkillHub = {
+        skillHubLauncher.launch(Intent(context, SkillHubStoreActivity::class.java))
+    }
     val zipPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -147,8 +162,22 @@ fun AgentSkillsScreen(
             }
         },
     ) {
-        item(key = "zip-import") {
+        item(key = "skillhub-store") {
             SmallTitle(stringResource(R.string.ui_install_087db6))
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                ArrowPreference(
+                    title = stringResource(R.string.skills_skillhub_store_title),
+                    summary = stringResource(R.string.skills_skillhub_store_summary),
+                    enabled = !operationPending,
+                    onClick = openSkillHub,
+                )
+            }
+        }
+        item(key = "zip-import") {
             Card(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)

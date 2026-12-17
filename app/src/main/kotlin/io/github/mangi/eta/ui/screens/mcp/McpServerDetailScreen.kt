@@ -502,7 +502,11 @@ internal fun McpServerDetailScreen(
             ) {
                 SwitchPreference(
                     title = stringResource(R.string.mcp_enable_server),
-                    summary = server.url,
+                    summary = if (server.isStdio) {
+                        (listOf(server.stdioCommand) + server.stdioArgs).joinToString(" ")
+                    } else {
+                        server.url
+                    },
                     checked = optimisticServerEnabled,
                     onCheckedChange = onToggleServerEnabled,
                 )
@@ -642,18 +646,20 @@ internal fun McpServerDetailScreen(
             }
         }
 
-        item(key = "delete") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(top = 4.dp, bottom = 12.dp),
-            ) {
-                BasicComponent(
-                    title = stringResource(R.string.mcp_delete_server),
-                    titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
-                    summary = stringResource(R.string.mcp_delete_server_summary),
-                    onClick = { showDelete = true },
-                )
+        if (!server.builtin) {
+            item(key = "delete") {
+                Card(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 4.dp, bottom = 12.dp),
+                ) {
+                    BasicComponent(
+                        title = stringResource(R.string.mcp_delete_server),
+                        titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
+                        summary = stringResource(R.string.mcp_delete_server_summary),
+                        onClick = { showDelete = true },
+                    )
+                }
             }
         }
     }

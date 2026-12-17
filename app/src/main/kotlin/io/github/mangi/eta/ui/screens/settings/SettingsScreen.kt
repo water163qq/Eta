@@ -25,6 +25,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.frida.FridaServerManager
+import io.github.mangi.eta.agent.frida.FridaServerState
 import io.github.mangi.eta.agent.accessibility.AccessibilityProtectionClient
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.voice.AssistantRoleHelper
@@ -547,6 +549,28 @@ private fun SettingsPageContent(
                     title = stringResource(R.string.ui_linux_tool_environment_314d22),
                     onClick = { onNavigate(AppRoute.LinuxEnvironment) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.LinuxEnvironment),
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.frida_server_title),
+                    summary = stringResource(R.string.frida_server_summary),
+                    onClick = {
+                        coroutineScope.launch {
+                            val state = withContext(Dispatchers.IO) { FridaServerManager.ensureRunning(context) }
+                            val messageRes = when (state) {
+                                FridaServerState.RUNNING -> R.string.frida_server_started
+                                FridaServerState.STOPPED -> R.string.frida_server_stopped
+                                FridaServerState.ABSENT -> R.string.frida_server_absent
+                                FridaServerState.NO_ROOT -> R.string.frida_server_no_root
+                                FridaServerState.FAILED, FridaServerState.UNKNOWN -> R.string.frida_server_failed
+                            }
+                            Toast.makeText(context.applicationContext, context.getString(messageRes), Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.settings_workspace_cleanup),
+                    summary = stringResource(R.string.settings_workspace_cleanup_summary),
+                    onClick = { onNavigate(AppRoute.Workspace) },
                 )
             }
         }

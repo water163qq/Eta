@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -35,6 +37,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.agent.tool.ToolPermissionMode
+import io.github.mangi.eta.agent.tool.ToolPermissionPolicy
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.AdaptiveTopAppBar
@@ -421,6 +426,19 @@ private fun TopBarOverflowMenu(
     }
     val moreAnchor = rememberGlassPopupAnchor()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val permissionPrefs = remember(context.applicationContext) { Prefs.localAgentPreferences() }
+    var permissionMode by remember(permissionPrefs) {
+        mutableStateOf(ToolPermissionPolicy.current(context))
+    }
+    DisposableEffect(permissionPrefs) {
+        val target = permissionPrefs ?: return@DisposableEffect onDispose {}
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "agent_permission_mode") permissionMode = ToolPermissionPolicy.current(context)
+        }
+        target.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { target.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val hasSpeechPlayback = speechSettings?.let { it.tts != TtsProvider.NONE } == true
     val autoReadEnabled = speechSettings?.chatAutoSpeak == true
@@ -513,6 +531,23 @@ private fun TopBarOverflowMenu(
                                 scope.launch {
                                     SpeechSettingsRepository.save(current.copy(chatAutoSpeak = !current.chatAutoSpeak))
                                 }
+                            }
+                        },
+                    )
+                }
+                ToolPermissionMode.entries.forEach { mode ->
+                    val labelRes = when (mode) {
+                        ToolPermissionMode.FULL -> R.string.permission_mode_full
+                        ToolPermissionMode.WORKSPACE -> R.string.permission_mode_workspace
+                        ToolPermissionMode.READ_ONLY -> R.string.permission_mode_read_only
+                    }
+                    GlassPopupItem(
+                        text = stringResource(labelRes),
+                        selected = permissionMode == mode,
+                        onClick = {
+                            showMenu = false
+                            if (ToolPermissionPolicy.set(context, mode)) {
+                                permissionMode = mode
                             }
                         },
                     )

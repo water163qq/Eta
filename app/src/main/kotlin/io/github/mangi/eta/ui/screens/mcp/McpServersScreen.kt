@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.mcp.McpBuiltinRegistry
 import io.github.mangi.eta.agent.mcp.McpHttpStatusException
 import io.github.mangi.eta.agent.mcp.McpOAuthClient
 import io.github.mangi.eta.agent.mcp.McpOAuthClientOverrides
@@ -44,7 +45,9 @@ import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.data.model.McpAuthorizationType
 import io.github.mangi.eta.data.model.McpProtocolMode
 import io.github.mangi.eta.data.model.McpServerSetting
+import io.github.mangi.eta.data.model.McpTransport
 import io.github.mangi.eta.data.repository.McpServerRepository
+import io.github.mangi.eta.ui.components.ChoiceChip
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.ListEmptyState
@@ -87,6 +90,11 @@ internal fun McpServersScreen(
     val oauthClientIdState = remember { TextFieldState() }
     val oauthClientSecretState = remember { TextFieldState() }
     val oauthScopeState = remember { TextFieldState() }
+    val stdioCommandState = remember { TextFieldState() }
+    val stdioArgsState = remember { TextFieldState() }
+    val stdioEnvState = remember { TextFieldState() }
+    var addTransport by remember { mutableStateOf(McpTransport.HTTP) }
+    var repairing by remember { mutableStateOf(false) }
     var addAuthMode by remember { mutableStateOf(McpAuthorizationType.NONE) }
     var showAddOAuthAdvanced by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
@@ -99,6 +107,15 @@ internal fun McpServersScreen(
     }
 
     var oauthAuthorizedByServerId by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                McpBuiltinRegistry.ensureBuiltinServersSeeded()
+                McpBuiltinRegistry.refreshBuiltinServersIfNeeded()
+            }
+        }
+    }
+
     LaunchedEffect(servers) {
         val oauthServers = servers.filter { it.authorizationType == McpAuthorizationType.OAUTH }
         oauthAuthorizedByServerId = if (oauthServers.isEmpty()) {
@@ -149,6 +166,10 @@ internal fun McpServersScreen(
         oauthClientIdState.clearText()
         oauthClientSecretState.clearText()
         oauthScopeState.clearText()
+        stdioCommandState.clearText()
+        stdioArgsState.clearText()
+        stdioEnvState.clearText()
+        addTransport = McpTransport.HTTP
         addAuthMode = McpAuthorizationType.NONE
         showAddOAuthAdvanced = false
         pendingAuthUrl = null
@@ -160,6 +181,13 @@ internal fun McpServersScreen(
         val normalizedUrl = urlState.text.toString().trim()
         val token = tokenState.text.toString()
         val selectedAuthMode = addAuthMode
+        val selectedTransport = addTransport
+        val stdioCommand = stdioCommandState.text.toString().trim()
+        val stdioArgs = stdioArgsState.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val stdioEnv = stdioEnvState.text.toString().lines().mapNotNull { line ->
+            val idx = line.indexOf('=')
+            if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+        }.toMap()
         val oauthOverrides = McpOAuthClientOverrides(
             clientId = oauthClientIdState.text.toString(),
             clientSecret = oauthClientSecretState.text.toString(),
@@ -167,6 +195,11 @@ internal fun McpServersScreen(
         )
         error = when {
             normalizedName.isBlank() -> resources.getString(R.string.mcp_name_required)
+            selectedTransport == McpTransport.STDIO && stdioCommand.isBlank() ->
+                resources.getString(R.string.mcp_stdio_command_required)
+            selectedTransport == McpTransport.STDIO -> if (!stdioCommand.startsWith("/")) {
+                resources.getString(R.string.mcp_stdio_absolute_required)
+            } else null
             else -> runCatching { validateMcpEndpoint(normalizedUrl) }
                 .exceptionOrNull()?.message
         }
@@ -178,7 +211,21 @@ internal fun McpServersScreen(
                 authController = controller
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        if (selectedAuthMode == McpAuthorizationType.OAUTH) {
+                        if (selectedTransport == McpTransport.STDIO) {
+                            val draft = McpServerSetting(
+                                id = "",
+                                name = normalizedName,
+                                url = "",
+                                protocolMode = McpProtocolMode.AUTO,
+                                authorizationType = McpAuthorizationType.NONE,
+                                transport = McpTransport.STDIO,
+                                stdioCommand = stdioCommand,
+                                stdioArgs = stdioArgs,
+                                stdioEnv = stdioEnv,
+                            )
+                            val discovered = McpServerManager.discover(draft, null)
+                            McpServerRepository.add(discovered)
+                        } else if (selectedAuthMode == McpAuthorizationType.OAUTH) {
                             val credential = McpOAuthManager.authorize(
                                 serverUrl = normalizedUrl,
                                 overrides = oauthOverrides,
@@ -292,23 +339,72 @@ internal fun McpServersScreen(
                             enabled = !working,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        GlassTextField(
-                            state = urlState,
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            label = stringResource(R.string.mcp_server_url),
-                            enabled = !working,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        McpAuthModeSelector(
-                            selectedMode = addAuthMode,
-                            enabled = !working,
-                            onSelect = { mode ->
-                                addAuthMode = mode
-                                error = null
-                            },
-                        )
-                        when (addAuthMode) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.mcp_transport_label),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            ChoiceChip(
+                                text = stringResource(R.string.mcp_transport_http),
+                                selected = addTransport == McpTransport.HTTP,
+                                enabled = !working,
+                                onClick = {
+                                    addTransport = McpTransport.HTTP
+                                    error = null
+                                },
+                            )
+                            ChoiceChip(
+                                text = stringResource(R.string.mcp_transport_stdio),
+                                selected = addTransport == McpTransport.STDIO,
+                                enabled = !working,
+                                onClick = {
+                                    addTransport = McpTransport.STDIO
+                                    error = null
+                                },
+                            )
+                        }
+                        if (addTransport == McpTransport.STDIO) {
+                            GlassTextField(
+                                state = stdioCommandState,
+                                lineLimits = TextFieldLineLimits.SingleLine,
+                                label = stringResource(R.string.mcp_stdio_command),
+                                enabled = !working,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            GlassTextField(
+                                state = stdioArgsState,
+                                label = stringResource(R.string.mcp_stdio_args),
+                                enabled = !working,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            GlassTextField(
+                                state = stdioEnvState,
+                                label = stringResource(R.string.mcp_stdio_env),
+                                enabled = !working,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            GlassTextField(
+                                state = urlState,
+                                lineLimits = TextFieldLineLimits.SingleLine,
+                                label = stringResource(R.string.mcp_server_url),
+                                enabled = !working,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            McpAuthModeSelector(
+                                selectedMode = addAuthMode,
+                                enabled = !working,
+                                onSelect = { mode ->
+                                    addAuthMode = mode
+                                    error = null
+                                },
+                            )
+                            when (addAuthMode) {
                             McpAuthorizationType.BEARER -> {
                                 var bearerVisible by remember { mutableStateOf(false) }
                                 SecureTextField(
@@ -347,6 +443,7 @@ internal fun McpServersScreen(
                                     scopeState = oauthScopeState,
                                     enabled = !working,
                                 )
+                            }
                             }
                         }
                         error?.let {
@@ -416,7 +513,66 @@ internal fun McpServersScreen(
                 )
             }
         }
+        item(key = "builtin") {
+            val builtinServers = servers.filter { it.builtin }
+            SmallTitle(stringResource(R.string.mcp_group_builtin_servers))
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                builtinServers.forEach { server ->
+                    val summaryText = stringResource(
+                        if (server.toolsTruncationReason != null) {
+                            R.string.mcp_server_row_summary_truncated
+                        } else {
+                            R.string.mcp_server_row_summary
+                        },
+                        server.activeTools.size,
+                        server.tools.size,
+                    )
+                    ArrowPreference(
+                        title = server.name,
+                        summary = summaryText,
+                        onClick = { onNavigate(AppRoute.McpServerDetail(server.id)) },
+                    )
+                }
+                ArrowPreference(
+                    title = stringResource(R.string.mcp_builtin_repair_title),
+                    summary = if (repairing) {
+                        stringResource(R.string.mcp_connecting)
+                    } else {
+                        stringResource(R.string.mcp_builtin_repair_summary)
+                    },
+                    enabled = !repairing,
+                    onClick = {
+                        if (repairing) return@ArrowPreference
+                        repairing = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching { McpBuiltinRegistry.repairBuiltinDependencies(context) }
+                                    .getOrDefault(false)
+                            }
+                            if (ok) {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { McpBuiltinRegistry.refreshBuiltinServersIfNeeded(force = true) }
+                                }
+                            }
+                            repairing = false
+                            Toast.makeText(
+                                context,
+                                resources.getString(
+                                    if (ok) R.string.mcp_builtin_repair_done else R.string.mcp_builtin_repair_failed,
+                                ),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                )
+            }
+        }
         item(key = "servers") {
+            val externalServers = servers.filterNot { it.builtin }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -425,10 +581,10 @@ internal fun McpServersScreen(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     SmallTitle(
-                        if (servers.isEmpty()) {
+                        if (externalServers.isEmpty()) {
                             stringResource(R.string.mcp_group_external_servers)
                         } else {
-                            stringResource(R.string.mcp_configured_servers, servers.size)
+                            stringResource(R.string.mcp_configured_servers, externalServers.size)
                         },
                     )
                 }
@@ -444,7 +600,7 @@ internal fun McpServersScreen(
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
             ) {
-                if (servers.isEmpty()) {
+                if (externalServers.isEmpty()) {
                     ListEmptyState(
                         title = stringResource(R.string.mcp_empty_title),
                         summary = stringResource(R.string.mcp_empty_summary),
@@ -457,7 +613,7 @@ internal fun McpServersScreen(
                         },
                     )
                 } else {
-                    servers.forEach { server ->
+                    externalServers.forEach { server ->
                         val summaryText = if (
                             server.authorizationType == McpAuthorizationType.OAUTH &&
                             oauthAuthorizedByServerId[server.id] == false

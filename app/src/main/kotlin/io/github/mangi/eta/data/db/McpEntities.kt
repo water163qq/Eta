@@ -7,6 +7,7 @@ import io.github.mangi.eta.data.model.McpDiscoveryTruncation
 import io.github.mangi.eta.data.model.McpServerSetting
 import io.github.mangi.eta.data.model.McpToolDefinition
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -27,6 +28,14 @@ internal data class McpServerEntity(
     @ColumnInfo(name = "last_protocol_version") val lastProtocolVersion: String?,
     @ColumnInfo(name = "tools_expire_at") val toolsExpireAt: Long?,
     @ColumnInfo(name = "tools_truncation_reason") val toolsTruncationReason: String? = null,
+    val transport: String = "http",
+    @ColumnInfo(name = "stdio_command") val stdioCommand: String = "",
+    @ColumnInfo(name = "stdio_args_json") val stdioArgsJson: String = "[]",
+    @ColumnInfo(name = "stdio_env_json") val stdioEnvJson: String = "{}",
+    val builtin: Boolean = false,
+    @ColumnInfo(name = "engine_profile") val engineProfile: String = "",
+    @ColumnInfo(name = "tool_timeout_seconds") val toolTimeoutSeconds: Int = 600,
+    @ColumnInfo(name = "max_run_tools") val maxRunTools: Int = 0,
 )
 
 private val mcpJson = Json {
@@ -49,6 +58,14 @@ internal fun McpServerSetting.toEntity(): McpServerEntity = McpServerEntity(
     lastProtocolVersion = lastProtocolVersion,
     toolsExpireAt = toolsExpireAt,
     toolsTruncationReason = toolsTruncationReason?.wireValue,
+    transport = transport,
+    stdioCommand = stdioCommand,
+    stdioArgsJson = mcpJson.encodeToString(ListSerializer(String.serializer()), stdioArgs),
+    stdioEnvJson = mcpJson.encodeToString(MapSerializer(String.serializer(), String.serializer()), stdioEnv),
+    builtin = builtin,
+    engineProfile = engineProfile,
+    toolTimeoutSeconds = toolTimeoutSeconds,
+    maxRunTools = maxRunTools,
 )
 
 internal fun McpServerEntity.toDomain(): McpServerSetting = McpServerSetting(
@@ -70,4 +87,16 @@ internal fun McpServerEntity.toDomain(): McpServerSetting = McpServerSetting(
     lastProtocolVersion = lastProtocolVersion,
     toolsExpireAt = toolsExpireAt,
     toolsTruncationReason = McpDiscoveryTruncation.fromWireValue(toolsTruncationReason),
+    transport = transport.ifBlank { "http" },
+    stdioCommand = stdioCommand,
+    stdioArgs = runCatching {
+        mcpJson.decodeFromString(ListSerializer(String.serializer()), stdioArgsJson)
+    }.getOrDefault(emptyList()),
+    stdioEnv = runCatching {
+        mcpJson.decodeFromString(MapSerializer(String.serializer(), String.serializer()), stdioEnvJson)
+    }.getOrDefault(emptyMap()),
+    builtin = builtin,
+    engineProfile = engineProfile,
+    toolTimeoutSeconds = toolTimeoutSeconds,
+    maxRunTools = maxRunTools,
 )

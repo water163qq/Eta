@@ -8,6 +8,11 @@ internal object McpProtocolMode {
     const val LEGACY = "2025-11-25"
 }
 
+internal object McpTransport {
+    const val HTTP = "http"
+    const val STDIO = "stdio"
+}
+
 internal object McpAuthorizationType {
     const val NONE = "none"
     const val BEARER = "bearer"
@@ -95,7 +100,16 @@ internal data class McpServerSetting(
     val lastProtocolVersion: String? = null,
     val toolsExpireAt: Long? = null,
     val toolsTruncationReason: McpDiscoveryTruncation? = null,
+    val transport: String = McpTransport.HTTP,
+    val stdioCommand: String = "",
+    val stdioArgs: List<String> = emptyList(),
+    val stdioEnv: Map<String, String> = emptyMap(),
+    val builtin: Boolean = false,
+    val engineProfile: String = "",
+    val toolTimeoutSeconds: Int = 600,
+    val maxRunTools: Int = 0,
 ) {
+    val isStdio: Boolean get() = transport == McpTransport.STDIO
     val activeTools: List<McpToolDefinition>
         get() = if (!enabled) {
             emptyList()

@@ -47,6 +47,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +69,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -80,7 +82,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.ui.components.ChoiceChip
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -483,7 +488,9 @@ internal fun AgentChatInputBar(
                                     inputContainerTopPx = inputContainerTopPx,
                                     onEffortChange = onReasoningEffortChange,
                                 )
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
+                            AutoCompactionChip(enabled = !isStreaming)
                         }
 
                         Spacer(modifier = Modifier.weight(1f))
@@ -631,6 +638,45 @@ internal fun AgentChatInputBar(
         }
     }
 
+}
+
+@Composable
+private fun AutoCompactionChip(enabled: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember(context.applicationContext) {
+        Prefs.initLocal(context)
+        Prefs.localAgentPreferences()
+    }
+    var checked by remember(prefs) {
+        mutableStateOf(prefs?.getBoolean(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED, true) ?: true)
+    }
+    DisposableEffect(prefs) {
+        val target = prefs ?: return@DisposableEffect onDispose {}
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { changed, key ->
+            if (key == Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED) {
+                checked = changed.getBoolean(key, true)
+            }
+        }
+        target.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { target.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    ChoiceChip(
+        text = stringResource(R.string.context_compression_toggle) + " " +
+            stringResource(if (checked) R.string.context_compression_toggle_on else R.string.context_compression_toggle_off),
+        selected = checked,
+        enabled = enabled,
+        onClick = {
+            val target = prefs ?: return@ChoiceChip
+            val next = !checked
+            if (runCatching {
+                    target.edit().putBoolean(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED, next).commit()
+                }.getOrDefault(false)
+            ) {
+                checked = next
+                Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+            }
+        },
+    )
 }
 
 /**

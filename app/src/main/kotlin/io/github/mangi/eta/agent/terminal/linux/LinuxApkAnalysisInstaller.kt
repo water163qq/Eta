@@ -165,6 +165,14 @@ internal class LinuxApkAnalysisInstaller(
         artifacts.getValue(APKTOOL_ARTIFACT).copyTo(File(libraryDir, "apktool.jar"), overwrite = true)
         artifacts.getValue(SMALI_ARTIFACT).copyTo(File(libraryDir, "smali.jar"), overwrite = true)
         artifacts.getValue(BAKSMALI_ARTIFACT).copyTo(File(libraryDir, "baksmali.jar"), overwrite = true)
+        val aapt2 = File(libraryDir, "aapt2-static")
+        context.assets.open("apk-analysis/aapt2-static").use { input ->
+            aapt2.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+        }
+        check(aapt2.setExecutable(true, false))
+        context.assets.open("apk-analysis/apksigner.jar").use { input ->
+            File(libraryDir, "apksigner.jar").outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+        }
         val binDir = File(staging, "bin").apply { check(mkdirs()) }
         File(binDir, "java").writeText(JAVA_WRAPPER)
         File(binDir, "apktool").writeText(APKTOOL_WRAPPER)
@@ -249,7 +257,8 @@ internal class LinuxApkAnalysisInstaller(
               ${shellQuote(File(installing, "bin/java").absolutePath)} \
               ${shellQuote(File(installing, "bin/apktool").absolutePath)} \
               ${shellQuote(File(installing, "bin/smali").absolutePath)} \
-              ${shellQuote(File(installing, "bin/baksmali").absolutePath)} || exit 72
+              ${shellQuote(File(installing, "bin/baksmali").absolutePath)} \
+              ${shellQuote(File(installing, "lib/aapt2-static").absolutePath)} || exit 72
             eta_link_commands() {
               "${'$'}eta_busybox" mkdir -p ${shellQuote(File(rootfs, "usr/local/bin").absolutePath)} || return 1
               for eta_command in java jadx apktool smali baksmali; do
@@ -371,7 +380,7 @@ internal class LinuxApkAnalysisInstaller(
         if (current.exists() && !current.renameTo(previous)) return false
         try {
             if (!staging.renameTo(current)) throw java.io.IOException("无法激活工具目录")
-            listOf("jadx/bin/jadx", "bin/java", "bin/apktool", "bin/smali", "bin/baksmali").forEach {
+            listOf("jadx/bin/jadx", "bin/java", "bin/apktool", "bin/smali", "bin/baksmali", "lib/aapt2-static").forEach {
                 if (!File(current, it).setExecutable(true, false)) throw java.io.IOException("无法设置工具权限")
             }
             val localBin = File(rootfs, "usr/local/bin").apply { mkdirs() }
@@ -469,12 +478,17 @@ internal class LinuxApkAnalysisInstaller(
 
         internal val APKTOOL_WRAPPER = """
             #!/bin/sh
+            ETA_AAPT=/opt/eta/apk-analysis/current/lib/aapt2-static
+            USE_AAPT=0
             case "${'$'}{1:-}" in
-              b|build)
-                echo "APKTOOL_BUILD_UNAVAILABLE: Eta APK 分析档案暂不包含 ARM64 AAPT2，仅支持解码与检查。" >&2
-                exit 64
-                ;;
+              b|build) USE_AAPT=1 ;;
             esac
+            for eta_arg in "${'$'}@"; do
+              [ "${'$'}eta_arg" = "--aapt" ] && USE_AAPT=0
+            done
+            if [ "${'$'}USE_AAPT" = 1 ] && [ -x "${'$'}ETA_AAPT" ]; then
+              exec java -jar /opt/eta/apk-analysis/current/lib/apktool.jar "${'$'}@" --aapt "${'$'}ETA_AAPT"
+            fi
             exec java -jar /opt/eta/apk-analysis/current/lib/apktool.jar "${'$'}@"
         """.trimIndent() + "\n"
 

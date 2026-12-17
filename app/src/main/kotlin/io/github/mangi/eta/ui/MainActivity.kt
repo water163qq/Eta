@@ -159,6 +159,13 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         startedInstances.remove(this)
         isInForeground = startedInstances.isNotEmpty() || isChangingConfigurations
+        if (isFinishing && !isChangingConfigurations &&
+            io.github.mangi.eta.agent.terminal.WorkspaceCleanup.shouldCleanOnClose(applicationContext)
+        ) {
+            Thread {
+                runCatching { io.github.mangi.eta.agent.terminal.WorkspaceCleanup.cleanWorkspace(applicationContext) }
+            }.start()
+        }
         AndroidAgentLogger.info(
             "Agent UI destroyed: task=$taskId changing_configuration=$isChangingConfigurations finishing=$isFinishing",
         )

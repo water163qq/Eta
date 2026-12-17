@@ -3,6 +3,7 @@ package io.github.mangi.eta
 import android.content.Context
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.skill.SkillRuntime
+import io.github.mangi.eta.agent.mcp.McpBuiltinRegistry
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.voice.asr.SpeechOssUpload
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -57,6 +58,7 @@ internal class AppContainer(
         agentMemoryRepository.init(appContext)
         providerRepository.init(appContext)
         mcpServerRepository.init(appContext)
+        McpBuiltinRegistry.initialize(appContext)
         scheduledTaskRepository.init(appContext)
 
         scheduleBackgroundWarmup()
@@ -96,6 +98,15 @@ internal class AppContainer(
             }.onFailure { throwable ->
                 AndroidAgentLogger.warn(
                     "Agent skill index prewarm failed: type=${throwable.safeLogType()}",
+                )
+            }
+            runCatching {
+                McpBuiltinRegistry.ensureBuiltinServersSeeded()
+                McpBuiltinRegistry.prepareIfNeeded(appContext)
+                McpBuiltinRegistry.refreshBuiltinServersIfNeeded()
+            }.onFailure { throwable ->
+                AndroidAgentLogger.warn(
+                    "Built-in MCP prepare failed: type=${throwable.safeLogType()}",
                 )
             }
         }

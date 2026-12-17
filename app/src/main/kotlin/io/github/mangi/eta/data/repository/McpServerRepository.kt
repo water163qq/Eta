@@ -45,7 +45,7 @@ internal object McpServerRepository {
     ): McpServerSetting {
         val added = server.copy(
             id = server.id.ifBlank { UUID.randomUUID().toString() },
-            sortOrder = (servers().maxOfOrNull { it.sortOrder } ?: -1) + 1,
+            sortOrder = if (server.builtin) server.sortOrder else (servers().maxOfOrNull { it.sortOrder } ?: -1) + 1,
         )
         val secretStore = secrets()
         updateSecret(secretStore, added, bearerToken, oauthCredential)
@@ -134,6 +134,10 @@ internal object McpServerRepository {
             throw failure
         }
     }
+
+    fun appContext(): Context = context()
+
+    fun appContextOrNull(): Context? = if (::applicationContext.isInitialized) applicationContext else null
 
     fun bearerToken(serverId: String): String? = secrets().bearerToken(serverId)
 

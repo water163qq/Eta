@@ -91,6 +91,12 @@
         </activity>
 
         <activity
+            android:name=".skillhub.SkillHubStoreActivity"
+            android:exported="false"
+            android:label="@string/skills_skillhub_store_title"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+        <activity
             android:name=".ui.screens.browser.AgentBrowserActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"

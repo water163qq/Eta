@@ -28,13 +28,19 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.terminal.WorkspaceCleanup
+import io.github.mangi.eta.agent.terminal.WorkspaceCleanupMode
+import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.state.WorkspaceEntry
 import io.github.mangi.eta.ui.state.WorkspaceFileStore
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -42,6 +48,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.File
@@ -63,6 +71,9 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<WorkspaceMessage?>(null) }
     var publicAccess by remember { mutableStateOf(Environment.isExternalStorageManager()) }
+    var cleanupMode by remember { mutableStateOf(WorkspaceCleanup.mode(context)) }
+    var showCleanupConfirm by remember { mutableStateOf(false) }
+    var cleaning by remember { mutableStateOf(false) }
     val accessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         publicAccess = Environment.isExternalStorageManager()
     }
@@ -132,9 +143,51 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
         }
     }
 
+    val cleanupOptions = listOf(
+        Triple(WorkspaceCleanupMode.OFF, R.string.workspace_cleanup_off, R.string.workspace_cleanup_off_summary),
+        Triple(WorkspaceCleanupMode.ON_CLOSE, R.string.workspace_cleanup_on_close, R.string.workspace_cleanup_on_close_summary),
+        Triple(WorkspaceCleanupMode.ON_DELETE, R.string.workspace_cleanup_on_delete, R.string.workspace_cleanup_on_delete_summary),
+        Triple(WorkspaceCleanupMode.ON_CLOSE_AND_DELETE, R.string.workspace_cleanup_on_both, R.string.workspace_cleanup_on_both_summary),
+    )
     ScaffoldPage(
         title = stringResource(R.string.capability_workspace),
         onBack = onBack,
+        overlay = {
+            GlassDialog(
+                show = showCleanupConfirm,
+                backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.workspace_cleanup_confirm_title),
+                summary = stringResource(R.string.workspace_cleanup_confirm_summary),
+                onDismissRequest = { showCleanupConfirm = false },
+            ) {
+                DialogActions(
+                    confirmText = stringResource(R.string.ui_delete_3755f5),
+                    destructive = true,
+                    confirmEnabled = !cleaning && !busy,
+                    onCancel = { showCleanupConfirm = false },
+                    onConfirm = {
+                        showCleanupConfirm = false
+                        cleaning = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { WorkspaceCleanup.cleanWorkspace(context) }.getOrNull()
+                            }
+                            cleaning = false
+                            message = when {
+                                result == null || (result.failedEntries > 0 && result.deletedEntries == 0) ->
+                                    WorkspaceMessage(resources.getString(R.string.workspace_cleanup_failed), isError = true)
+                                result.empty ->
+                                    WorkspaceMessage(resources.getString(R.string.workspace_cleanup_empty), isError = false)
+                                else ->
+                                    WorkspaceMessage(resources.getString(R.string.workspace_cleanup_done), isError = false)
+                            }
+                            path = ""
+                            revision++
+                        }
+                    },
+                )
+            }
+        },
     ) {
         item(key = "workspace-info") {
             Card(
@@ -173,6 +226,58 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
                     title = stringResource(R.string.capability_workspace_public),
                     summary = publicSummary,
                     onClick = onOpenPublicAccess,
+                )
+            }
+        }
+        item(key = "cleanup-title") {
+            SmallTitle(stringResource(R.string.workspace_cleanup_title))
+        }
+        item(key = "cleanup-mode") {
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                cleanupOptions.forEach { (mode, titleRes, summaryRes) ->
+                    ArrowPreference(
+                        title = stringResource(titleRes),
+                        summary = stringResource(summaryRes),
+                        endActions = {
+                            if (cleanupMode == mode) {
+                                Text(
+                                    text = "✓",
+                                    color = MiuixTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                        enabled = !cleaning && !busy,
+                        onClick = {
+                            if (WorkspaceCleanup.setMode(context, mode)) {
+                                cleanupMode = mode
+                            } else {
+                                message = WorkspaceMessage(resources.getString(R.string.capability_workspace_failed), isError = true)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        item(key = "cleanup-manual") {
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                ArrowPreference(
+                    title = stringResource(R.string.workspace_cleanup_manual_title),
+                    summary = stringResource(R.string.workspace_cleanup_manual_summary),
+                    enabled = !busy && !cleaning,
+                    endActions = {
+                        if (cleaning) {
+                            InfiniteProgressIndicator(size = 20.dp)
+                        }
+                    },
+                    onClick = { showCleanupConfirm = true },
                 )
             }
         }

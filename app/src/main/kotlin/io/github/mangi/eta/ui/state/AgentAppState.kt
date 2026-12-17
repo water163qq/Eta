@@ -1730,6 +1730,11 @@ internal class AgentAppState(
         conversationPaneState = conversationPaneState.copy(selectedConversationId = selectedConversationId)
         refreshConversationSummaries()
         persistConversations()
+        if (io.github.mangi.eta.agent.terminal.WorkspaceCleanup.shouldCleanOnDelete(appContext)) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { io.github.mangi.eta.agent.terminal.WorkspaceCleanup.cleanWorkspace(appContext) }
+            }
+        }
     }
 
     private fun abortPendingConversationDelete(conversationId: String) {

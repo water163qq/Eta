@@ -1,6 +1,8 @@
 package io.github.mangi.eta.agent.model.catalog
 
 import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
+import io.github.mangi.eta.agent.frida.FridaToolCatalog
+import io.github.mangi.eta.agent.reverse.ReverseToolCatalog
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
 import org.json.JSONArray
@@ -45,6 +47,8 @@ internal object AgentToolCatalog {
                 AgentFileVisionToolCatalog.appendTo(tools)
                 AgentTerminalToolCatalog.appendTo(tools)
                 AgentFileToolCatalog.appendTo(tools)
+                ReverseToolCatalog.appendTo(tools)
+                FridaToolCatalog.appendTo(tools)
             }
         }).let { projected ->
             if (disabledTools.isEmpty()) {

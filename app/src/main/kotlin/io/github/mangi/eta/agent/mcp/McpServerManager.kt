@@ -11,6 +11,35 @@ internal object McpServerManager {
         server: McpServerSetting,
         bearerToken: String?,
         onUnauthorizedRefresh: ((rejectedToken: String) -> String?)? = null,
+    ): McpServerSetting {
+        if (server.isStdio) {
+            val context = McpServerRepository.appContext()
+            return McpStdioClient(server, context).use { client ->
+                val discovery = client.discoverTools()
+                val availableNames = discovery.tools.mapTo(mutableSetOf()) { it.name }
+                val refreshedAt = System.currentTimeMillis()
+                val enabledNames = if (server.builtin && server.enabledToolNames.isEmpty()) {
+                    availableNames
+                } else {
+                    server.enabledToolNames.intersect(availableNames)
+                }
+                server.copy(
+                    tools = discovery.tools,
+                    enabledToolNames = enabledNames,
+                    lastRefreshedAt = refreshedAt,
+                    lastProtocolVersion = discovery.protocolVersion,
+                    toolsExpireAt = null,
+                    toolsTruncationReason = null,
+                )
+            }
+        }
+        return discoverHttp(server, bearerToken, onUnauthorizedRefresh)
+    }
+
+    private fun discoverHttp(
+        server: McpServerSetting,
+        bearerToken: String?,
+        onUnauthorizedRefresh: ((rejectedToken: String) -> String?)?,
     ): McpServerSetting = McpHttpClient(server, bearerToken, onUnauthorizedRefresh).use { client ->
         val discovery = client.discoverTools()
         discovery.truncation?.let { reason ->
@@ -37,7 +66,7 @@ internal object McpServerManager {
         val server = requireNotNull(McpServerRepository.serverById(serverId)) {
             AppStrings.get(R.string.mcp_err_server_not_found, "MCP 服务器不存在")
         }
-        val accessToken = McpOAuthManager.resolveAccessToken(server)
+        val accessToken = if (server.isStdio) null else McpOAuthManager.resolveAccessToken(server)
         val refreshed = discover(
             server = server,
             bearerToken = accessToken,

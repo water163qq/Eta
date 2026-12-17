@@ -60,6 +60,7 @@ private enum class InstallTarget {
     PYTHON,
     NODE,
     SSH,
+    REVERSE,
 }
 
 private data class PackageProfileUi(
@@ -95,6 +96,13 @@ private val packageProfileUis = listOf(
         titleRes = R.string.linux_ssh_tools,
         summaryRes = R.string.linux_ssh_tools_summary,
         readyRes = R.string.linux_ssh_tools_ready,
+    ),
+    PackageProfileUi(
+        target = InstallTarget.REVERSE,
+        profile = LinuxPackageProfiles.REVERSE,
+        titleRes = R.string.linux_reverse_tools,
+        summaryRes = R.string.linux_reverse_tools_summary,
+        readyRes = R.string.linux_reverse_tools_ready,
     ),
 )
 

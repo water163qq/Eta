@@ -99,7 +99,147 @@ internal object LinuxPackageProfiles {
             ),
         ),
     )
-    val ALL = listOf(PYTHON, NODE, SSH)
+    val REVERSE = LinuxPackageProfile(
+        id = "reverse-tools",
+        markerName = AlpineEnvironmentPaths.REVERSE_TOOLS_MARKER,
+        revision = AlpineEnvironmentPaths.REVERSE_TOOLS_REVISION,
+        dependsOn = PYTHON,
+        specs = mapOf(
+            LinuxDistribution.ALPINE to LinuxPackageSpec(
+                packages = listOf(
+                    "git", "file", "unzip", "zip", "xz", "upx", "patchelf", "strace", "ltrace",
+                    "binutils", "gdb", "xxd", "netcat-openbsd", "socat", "nmap", "tcpdump",
+                    "tshark", "binwalk", "wabt", "yq", "jq", "ripgrep", "fd", "vim", "nano",
+                    "less", "htop", "procps", "coreutils", "util-linux", "findutils", "diffutils",
+                    "patch", "make", "gcc", "g++", "musl-dev", "python3-dev", "libffi-dev",
+                    "openssl-dev", "gcompat", "squashfs-tools", "cpio", "p7zip", "sqlmap",
+                    "radare2", "radare2-libs", "apktool", "yara", "bind-tools", "whois",
+                    "net-tools", "tcpflow", "ffuf", "gobuster", "android-tools", "sigrok-cli",
+                    "py3-capstone", "py3-unicorn",
+                ),
+                setupScript = """    set -e
+    PY=/usr/local/bin/python3
+    [ -x "${'$'}PY" ] || PY=python3
+    UV=/usr/local/bin/uv
+    [ -x "${'$'}UV" ] || UV=uv
+    PIP_MIRROR=https://pypi.tuna.tsinghua.edu.cn/simple
+    "${'$'}UV" pip install --python "${'$'}PY" --break-system-packages -i "${'$'}PIP_MIRROR" \
+        frida==17.23.3 frida-tools==14.11.0 androguard pwntools pyelftools \
+        "capstone>=5,<6" unicorn ropgadget jsbeautifier yara-python mitmproxy unblob r2pipe
+    NPM=/usr/local/bin/npm
+    [ -x "${'$'}NPM" ] || NPM=/usr/bin/npm
+    if command -v "${'$'}NPM" >/dev/null 2>&1 || [ -x "${'$'}NPM" ]; then
+        "${'$'}NPM" install -g --no-audit --no-fund js-beautify wakaru || true
+    fi
+    if ! command -v r2 >/dev/null 2>&1 && ! command -v radare2 >/dev/null 2>&1; then
+  R2_ARCH=${'$'}(uname -m); case "${'$'}R2_ARCH" in aarch64|arm64) R2_ARCH=aarch64;; x86_64|amd64) R2_ARCH=x86_64;; *) R2_ARCH="";; esac
+  if [ -n "${'$'}R2_ARCH" ]; then
+    R2_COMM=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/community/"${'$'}R2_ARCH"
+    R2_MAIN=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/main/"${'$'}R2_ARCH"
+    R2_DEST=/opt/musl-r2
+    rm -rf "${'$'}R2_DEST"; mkdir -p "${'$'}R2_DEST" /tmp/r2-apk || true
+    curl -fsSL "${'$'}R2_COMM/APKINDEX.tar.gz" -o /tmp/r2-apk/community.tgz >/dev/null 2>&1 || true
+    curl -fsSL "${'$'}R2_MAIN/APKINDEX.tar.gz" -o /tmp/r2-apk/main.tgz >/dev/null 2>&1 || true
+    for REPO in community main; do
+      [ -f "/tmp/r2-apk/${'$'}REPO.tgz" ] || continue
+      rm -f /tmp/r2-apk/APKINDEX
+      tar -xzf "/tmp/r2-apk/${'$'}REPO.tgz" -C /tmp/r2-apk APKINDEX >/dev/null 2>&1 || continue
+      mv -f /tmp/r2-apk/APKINDEX "/tmp/r2-apk/APKINDEX.${'$'}REPO" 2>/dev/null || true
+    done
+    r2_ver() { for R in community main; do [ -f "/tmp/r2-apk/APKINDEX.${'$'}R" ] || continue; V=${'$'}(grep -A50 "^P:${'$'}1${'$'}" "/tmp/r2-apk/APKINDEX.${'$'}R" | grep -m1 "^V:" | cut -d: -f2); [ -n "${'$'}V" ] && { echo "${'$'}V ${'$'}R"; return; }; done; }
+    for PKG in musl radare2 radare2-libs libzip capstone zlib lz4-libs xz-libs libgcc libxxhash libbz2 zstd-libs libcrypto3 libmagic; do
+      SET=${'$'}(r2_ver "${'$'}PKG"); VER=${'$'}{SET%% *}; REPO=${'$'}{SET##* }
+      [ -n "${'$'}VER" ] && [ -n "${'$'}REPO" ] && [ "${'$'}VER" != "${'$'}{SET}" ] || continue
+      case "${'$'}REPO" in main) BASE="${'$'}R2_MAIN";; *) BASE="${'$'}R2_COMM";; esac
+      curl -fsSL "${'$'}BASE/${'$'}PKG-${'$'}VER.apk" -o "/tmp/r2-apk/${'$'}PKG.apk" >/dev/null 2>&1 || continue
+      mkdir -p "/tmp/r2-apk/x-${'$'}PKG" || continue
+      if tar -xzf "/tmp/r2-apk/${'$'}PKG.apk" -C "/tmp/r2-apk/x-${'$'}PKG" >/dev/null 2>&1; then
+        if [ -f "/tmp/r2-apk/x-${'$'}PKG/data.tar.gz" ]; then
+          tar -xzf "/tmp/r2-apk/x-${'$'}PKG/data.tar.gz" -C "${'$'}R2_DEST" >/dev/null 2>&1 || true
+        else
+          tar -xzf "/tmp/r2-apk/${'$'}PKG.apk" -C "${'$'}R2_DEST" >/dev/null 2>&1 || true
+        fi
+      fi
+    done
+    if [ -d "${'$'}R2_DEST/usr/bin" ]; then
+      for F in "${'$'}R2_DEST"/usr/bin/*; do
+        [ -f "${'$'}F" ] || continue
+        printf '%s\n' '#!/bin/sh' "exec \"${'$'}R2_DEST/lib/ld-musl-${'$'}R2_ARCH.so.1\" --library-path \"${'$'}R2_DEST/usr/lib:${'$'}R2_DEST/lib\" \"${'$'}F\" \"\${'$'}@\"" > "/usr/local/bin/${'$'}(basename "${'$'}F")"
+        chmod 0755 "/usr/local/bin/${'$'}(basename "${'$'}F")"
+      done
+    fi
+  fi
+fi""",
+            ),
+            LinuxDistribution.DEBIAN to LinuxPackageSpec(
+                packages = listOf(
+                    "git", "file", "unzip", "zip", "xz-utils", "upx-ucl", "patchelf", "strace",
+                    "ltrace", "binutils", "gdb", "xxd", "netcat-openbsd", "socat", "nmap",
+                    "tcpdump", "tshark", "binwalk", "wabt", "yq", "jq", "ripgrep", "fd-find",
+                    "vim", "nano", "less", "htop", "procps", "coreutils", "util-linux",
+                    "diffutils", "patch", "make", "gcc", "g++", "python3-dev", "libffi-dev",
+                    "libssl-dev", "squashfs-tools", "cpio", "p7zip-full", "sqlmap", "apktool",
+                    "musl", "yara", "bind9-dnsutils", "whois", "net-tools", "tcpflow", "ffuf",
+                    "gobuster", "adb", "sigrok-cli", "python3-capstone", "python3-unicorn",
+                    "python3-pyelftools", "python3-pwntools", "aapt",
+                ),
+                setupScript = """    set -e
+    PY=/usr/local/bin/python3
+    [ -x "${'$'}PY" ] || PY=python3
+    UV=/usr/local/bin/uv
+    [ -x "${'$'}UV" ] || UV=uv
+    PIP_MIRROR=https://pypi.tuna.tsinghua.edu.cn/simple
+    "${'$'}UV" pip install --python "${'$'}PY" --break-system-packages -i "${'$'}PIP_MIRROR" \
+        frida==17.23.3 frida-tools==14.11.0 androguard pwntools pyelftools \
+        "capstone>=5,<6" unicorn ropgadget jsbeautifier yara-python mitmproxy unblob r2pipe
+    NPM=/usr/local/bin/npm
+    [ -x "${'$'}NPM" ] || NPM=/usr/bin/npm
+    if command -v "${'$'}NPM" >/dev/null 2>&1 || [ -x "${'$'}NPM" ]; then
+        "${'$'}NPM" install -g --no-audit --no-fund js-beautify wakaru || true
+    fi
+    if ! command -v r2 >/dev/null 2>&1 && ! command -v radare2 >/dev/null 2>&1; then
+  R2_ARCH=${'$'}(uname -m); case "${'$'}R2_ARCH" in aarch64|arm64) R2_ARCH=aarch64;; x86_64|amd64) R2_ARCH=x86_64;; *) R2_ARCH="";; esac
+  if [ -n "${'$'}R2_ARCH" ]; then
+    R2_COMM=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/community/"${'$'}R2_ARCH"
+    R2_MAIN=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/main/"${'$'}R2_ARCH"
+    R2_DEST=/opt/musl-r2
+    rm -rf "${'$'}R2_DEST"; mkdir -p "${'$'}R2_DEST" /tmp/r2-apk || true
+    curl -fsSL "${'$'}R2_COMM/APKINDEX.tar.gz" -o /tmp/r2-apk/community.tgz >/dev/null 2>&1 || true
+    curl -fsSL "${'$'}R2_MAIN/APKINDEX.tar.gz" -o /tmp/r2-apk/main.tgz >/dev/null 2>&1 || true
+    for REPO in community main; do
+      [ -f "/tmp/r2-apk/${'$'}REPO.tgz" ] || continue
+      rm -f /tmp/r2-apk/APKINDEX
+      tar -xzf "/tmp/r2-apk/${'$'}REPO.tgz" -C /tmp/r2-apk APKINDEX >/dev/null 2>&1 || continue
+      mv -f /tmp/r2-apk/APKINDEX "/tmp/r2-apk/APKINDEX.${'$'}REPO" 2>/dev/null || true
+    done
+    r2_ver() { for R in community main; do [ -f "/tmp/r2-apk/APKINDEX.${'$'}R" ] || continue; V=${'$'}(grep -A50 "^P:${'$'}1${'$'}" "/tmp/r2-apk/APKINDEX.${'$'}R" | grep -m1 "^V:" | cut -d: -f2); [ -n "${'$'}V" ] && { echo "${'$'}V ${'$'}R"; return; }; done; }
+    for PKG in musl radare2 radare2-libs libzip capstone zlib lz4-libs xz-libs libgcc libxxhash libbz2 zstd-libs libcrypto3 libmagic; do
+      SET=${'$'}(r2_ver "${'$'}PKG"); VER=${'$'}{SET%% *}; REPO=${'$'}{SET##* }
+      [ -n "${'$'}VER" ] && [ -n "${'$'}REPO" ] && [ "${'$'}VER" != "${'$'}{SET}" ] || continue
+      case "${'$'}REPO" in main) BASE="${'$'}R2_MAIN";; *) BASE="${'$'}R2_COMM";; esac
+      curl -fsSL "${'$'}BASE/${'$'}PKG-${'$'}VER.apk" -o "/tmp/r2-apk/${'$'}PKG.apk" >/dev/null 2>&1 || continue
+      mkdir -p "/tmp/r2-apk/x-${'$'}PKG" || continue
+      if tar -xzf "/tmp/r2-apk/${'$'}PKG.apk" -C "/tmp/r2-apk/x-${'$'}PKG" >/dev/null 2>&1; then
+        if [ -f "/tmp/r2-apk/x-${'$'}PKG/data.tar.gz" ]; then
+          tar -xzf "/tmp/r2-apk/x-${'$'}PKG/data.tar.gz" -C "${'$'}R2_DEST" >/dev/null 2>&1 || true
+        else
+          tar -xzf "/tmp/r2-apk/${'$'}PKG.apk" -C "${'$'}R2_DEST" >/dev/null 2>&1 || true
+        fi
+      fi
+    done
+    if [ -d "${'$'}R2_DEST/usr/bin" ]; then
+      for F in "${'$'}R2_DEST"/usr/bin/*; do
+        [ -f "${'$'}F" ] || continue
+        printf '%s\n' '#!/bin/sh' "exec \"${'$'}R2_DEST/lib/ld-musl-${'$'}R2_ARCH.so.1\" --library-path \"${'$'}R2_DEST/usr/lib:${'$'}R2_DEST/lib\" \"${'$'}F\" \"\${'$'}@\"" > "/usr/local/bin/${'$'}(basename "${'$'}F")"
+        chmod 0755 "/usr/local/bin/${'$'}(basename "${'$'}F")"
+      done
+    fi
+  fi
+fi""",
+            ),
+        ),
+    )
+    val ALL = listOf(PYTHON, NODE, SSH, REVERSE)
 }
 
 internal fun linuxPackageProfileReady(rootfs: File, profile: LinuxPackageProfile): Boolean {
@@ -225,7 +365,7 @@ internal class LinuxPackageProfileInstaller(
     }
 
     companion object {
-        private const val INSTALL_TIMEOUT_SECONDS = 600L
+        private const val INSTALL_TIMEOUT_SECONDS = 1800L
         private val installMutex = Mutex()
     }
 }

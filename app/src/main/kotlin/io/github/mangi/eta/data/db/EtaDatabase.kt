@@ -30,7 +30,7 @@ import androidx.room.migration.Migration
         ProjectEntity::class,
         SubagentSessionEntity::class,
     ],
-    version = 37,
+    version = 38,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -87,6 +87,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_34_35,
                         MIGRATION_35_36,
                         MIGRATION_36_37,
+                        MIGRATION_37_38,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -520,6 +521,39 @@ internal abstract class EtaDatabase : RoomDatabase() {
                     "index_runtime_inflight_events_run_id_sort_index " +
                     "ON runtime_inflight_events(run_id, sort_index)"
             )
+        }
+
+        internal val MIGRATION_37_38 = Migration(37, 38) { database ->
+            val existing = mutableSetOf<String>()
+            database.query("PRAGMA table_info(mcp_servers)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIndex >= 0) existing += cursor.getString(nameIndex)
+                }
+            }
+            fun addColumn(name: String, definition: String) {
+                if (name !in existing) {
+                    database.execSQL("ALTER TABLE mcp_servers ADD COLUMN $name $definition")
+                }
+            }
+            addColumn("transport", "TEXT NOT NULL DEFAULT 'http'")
+            addColumn("stdio_command", "TEXT NOT NULL DEFAULT ''")
+            addColumn("stdio_args_json", "TEXT NOT NULL DEFAULT '[]'")
+            addColumn("stdio_env_json", "TEXT NOT NULL DEFAULT '{}'")
+            addColumn("builtin", "INTEGER NOT NULL DEFAULT 0")
+            addColumn("engine_profile", "TEXT NOT NULL DEFAULT ''")
+            addColumn("tool_timeout_seconds", "INTEGER NOT NULL DEFAULT 600")
+            addColumn("max_run_tools", "INTEGER NOT NULL DEFAULT 0")
+            val providerColumns = mutableSetOf<String>()
+            database.query("PRAGMA table_info(provider_models)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIndex >= 0) providerColumns += cursor.getString(nameIndex)
+                }
+            }
+            if ("max_output_tokens_override" !in providerColumns) {
+                database.execSQL("ALTER TABLE provider_models ADD COLUMN max_output_tokens_override INTEGER")
+            }
         }
     }
 }
