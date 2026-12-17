@@ -38,6 +38,7 @@ internal object BuiltinProviders {
     const val STEPFUN_ID = "builtin-stepfun"
     const val OPENROUTER_ID = "builtin-openrouter"
     const val SILICONFLOW_ID = "builtin-siliconflow"
+    const val ZAKOPROXY_ID = "builtin-zakoproxy"
 
     val PROVIDERS: List<ProviderSetting> = listOf(
         OpenAiCompatibleProviderSetting(
@@ -177,6 +178,16 @@ internal object BuiltinProviders {
             isBuiltIn = true,
             sortOrder = 14,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
+        ),
+        OpenAiCompatibleProviderSetting(
+            id = ZAKOPROXY_ID,
+            name = "ZakoProxyCLI",
+            baseUrl = "http://localhost:1990/v1",
+            sourceType = ProviderSourceTypes.ZAKOPROXY,
+            isBuiltIn = true,
+            sortOrder = 15,
+            systemPrompt = DEFAULT_SYSTEM_PROMPT,
+            endpointMode = OpenAiEndpointMode.CHAT_COMPLETIONS,
         ),
     )
 

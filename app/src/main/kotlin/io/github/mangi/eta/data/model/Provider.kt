@@ -53,6 +53,7 @@ internal object ProviderSourceTypes {
     const val SILICONFLOW = "siliconflow"
     const val OPENROUTER = "openrouter"
     const val MISTRAL = "mistral"
+    const val ZAKOPROXY = "zakoproxy"
 }
 
 @Serializable

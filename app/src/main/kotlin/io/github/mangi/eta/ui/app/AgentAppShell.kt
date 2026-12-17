@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.agent.tool.ToolPermissionMode
@@ -80,11 +81,13 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import io.github.mangi.eta.ui.components.rememberSymbolVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Compress
 import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.GlobalVpn
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.NewMessage
+import top.yukonga.miuix.kmp.icon.symbol.Security2
 import top.yukonga.miuix.kmp.icon.symbol.Sidebar
 import top.yukonga.miuix.kmp.icon.symbol.VolumeOff
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
@@ -399,6 +402,10 @@ private fun HomeTopBar(
             ) {
                 centerContent(buttonBackdrop)
             }
+            PermissionModeButton(
+                backdrop = buttonBackdrop,
+                isCurrentRoute = isCurrentRoute,
+            )
             TopBarOverflowMenu(
                 backdrop = buttonBackdrop,
                 isCurrentRoute = isCurrentRoute,
@@ -407,6 +414,88 @@ private fun HomeTopBar(
                 onOpenBrowser = onOpenBrowser,
                 onEditCurrentProject = onEditCurrentProject,
             )
+        }
+    }
+}
+
+@Composable
+private fun PermissionModeButton(
+    backdrop: Backdrop?,
+    isCurrentRoute: Boolean,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(isCurrentRoute) {
+        if (!isCurrentRoute) showMenu = false
+    }
+    val anchor = rememberGlassPopupAnchor()
+    val context = LocalContext.current
+    val permissionPrefs = remember(context.applicationContext) { Prefs.localAgentPreferences() }
+    var permissionMode by remember(permissionPrefs) {
+        mutableStateOf(ToolPermissionPolicy.current(context))
+    }
+    DisposableEffect(permissionPrefs) {
+        val target = permissionPrefs ?: return@DisposableEffect onDispose {}
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "agent_permission_mode") permissionMode = ToolPermissionPolicy.current(context)
+        }
+        target.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { target.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
+
+    GlassIconButton(
+        onClick = { showMenu = true },
+        backdrop = backdrop,
+        modifier = Modifier.glassPopupAnchor(
+            anchor = anchor,
+            cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
+            floating = true,
+        ),
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Security2),
+            modifier = Modifier
+                .size(28.dp)
+                .glassPopupAnchorContent(anchor),
+            tint = MiuixTheme.colorScheme.onSurface,
+            contentDescription = stringResource(R.string.permission_mode_title),
+        )
+    }
+
+    if (isCurrentRoute) {
+        TopLayer {
+            GlassTransformPopup(
+                show = showMenu,
+                onDismissRequest = { showMenu = false },
+                anchor = anchor,
+                backdrop = overlayBackdrop,
+                anchorContent = {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Security2),
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                    )
+                },
+            ) {
+                ToolPermissionMode.entries.forEach { mode ->
+                    val labelRes = when (mode) {
+                        ToolPermissionMode.FULL -> R.string.permission_mode_full
+                        ToolPermissionMode.WORKSPACE -> R.string.permission_mode_workspace
+                        ToolPermissionMode.READ_ONLY -> R.string.permission_mode_read_only
+                    }
+                    GlassPopupItem(
+                        text = stringResource(labelRes),
+                        selected = permissionMode == mode,
+                        onClick = {
+                            showMenu = false
+                            if (ToolPermissionPolicy.set(context, mode)) {
+                                permissionMode = mode
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -427,14 +516,18 @@ private fun TopBarOverflowMenu(
     val moreAnchor = rememberGlassPopupAnchor()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val permissionPrefs = remember(context.applicationContext) { Prefs.localAgentPreferences() }
-    var permissionMode by remember(permissionPrefs) {
-        mutableStateOf(ToolPermissionPolicy.current(context))
+    val agentPrefs = remember(context.applicationContext) { Prefs.localAgentPreferences() }
+    var autoCompactionEnabled by remember(agentPrefs) {
+        mutableStateOf(
+            agentPrefs?.getBoolean(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED, true) ?: true,
+        )
     }
-    DisposableEffect(permissionPrefs) {
-        val target = permissionPrefs ?: return@DisposableEffect onDispose {}
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "agent_permission_mode") permissionMode = ToolPermissionPolicy.current(context)
+    DisposableEffect(agentPrefs) {
+        val target = agentPrefs ?: return@DisposableEffect onDispose {}
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
+            if (key == Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED) {
+                autoCompactionEnabled = changedPrefs.getBoolean(key, true)
+            }
         }
         target.registerOnSharedPreferenceChangeListener(listener)
         onDispose { target.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -448,6 +541,7 @@ private fun TopBarOverflowMenu(
     val autoReadText = stringResource(
         if (autoReadEnabled) R.string.speech_disable_auto_read else R.string.speech_enable_auto_read,
     )
+    val autoCompactionText = stringResource(R.string.settings_auto_compaction)
     val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
 
     GlassIconButton(
@@ -535,23 +629,24 @@ private fun TopBarOverflowMenu(
                         },
                     )
                 }
-                ToolPermissionMode.entries.forEach { mode ->
-                    val labelRes = when (mode) {
-                        ToolPermissionMode.FULL -> R.string.permission_mode_full
-                        ToolPermissionMode.WORKSPACE -> R.string.permission_mode_workspace
-                        ToolPermissionMode.READ_ONLY -> R.string.permission_mode_read_only
-                    }
-                    GlassPopupItem(
-                        text = stringResource(labelRes),
-                        selected = permissionMode == mode,
-                        onClick = {
-                            showMenu = false
-                            if (ToolPermissionPolicy.set(context, mode)) {
-                                permissionMode = mode
+                GlassPopupItem(
+                    text = autoCompactionText,
+                    icon = rememberSymbolVector(MiuixIcons.Symbol.Compress),
+                    selected = autoCompactionEnabled,
+                    onClick = {
+                        showMenu = false
+                        agentPrefs?.let { prefs ->
+                            val next = !autoCompactionEnabled
+                            if (runCatching {
+                                    prefs.edit().putBoolean(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED, next).commit()
+                                }.getOrDefault(false)
+                            ) {
+                                autoCompactionEnabled = next
+                                Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
                             }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             }
         }
     }
