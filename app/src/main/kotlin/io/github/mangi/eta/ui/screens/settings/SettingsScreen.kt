@@ -459,6 +459,14 @@ private fun SettingsPageContent(
                     backdrop = currentGlassOverlayBackdrop(),
                     onSelectedIndexChange = onStartupConversationModeSelect,
                 )
+                SwitchPref(
+                    context = context,
+                    prefs = agentPrefs,
+                    title = stringResource(R.string.settings_auto_compaction),
+                    summary = stringResource(R.string.settings_auto_compaction_summary),
+                    key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
+                    history = enhancementHistory,
+                )
                 ArrowPreference(
                     title = stringResource(R.string.conversation_title_settings_title),
                     onClick = { onNavigate(AppRoute.ConversationTitleSettings) },

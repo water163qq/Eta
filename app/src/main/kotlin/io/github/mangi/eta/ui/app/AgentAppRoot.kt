@@ -91,6 +91,7 @@ import io.github.mangi.eta.ui.model.AgentSystemEnhanceAction
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
+import io.github.mangi.eta.ui.model.latestContextUsage
 import io.github.mangi.eta.ui.model.LOCAL_NETWORK_PERMISSION_ITEM_ID
 import io.github.mangi.eta.ui.model.PermissionHealthAction
 import io.github.mangi.eta.ui.model.PermissionStatusUi
@@ -517,6 +518,24 @@ fun AgentAppRoot(
             item.id in CorePermissionAttentionIds &&
                 (item.status == PermissionStatusUi.Missing || item.status == PermissionStatusUi.Warning)
         }
+        val contextUsage = if (isHome) {
+            remember(
+                agentState.homeState.messages,
+                agentState.homeState.earlierStatsPrefix,
+                agentState.homeState.liveTurnUsage,
+                agentState.modelPickerState.selectedModel,
+            ) {
+                latestContextUsage(
+                    messages = agentState.homeState.messages,
+                    selectedModel = agentState.modelPickerState.selectedModel,
+                    earlierStatsPrefix = agentState.homeState.earlierStatsPrefix,
+                    liveTurnUsage = agentState.homeState.liveTurnUsage,
+                )
+            }
+        } else {
+            null
+        }
+        val canCompactContext = isHome && agentState.homeState.canCompactContext
         AgentAppShell(
             currentRoute = route,
             isCurrentRoute = backStack.lastOrNull() == route,
@@ -618,6 +637,9 @@ fun AgentAppRoot(
             },
             isDockedPaneExpanded = dockedPaneExpanded,
             onToggleDockedPane = { dockedPaneExpanded = !dockedPaneExpanded },
+            contextUsage = contextUsage,
+            canCompactContext = canCompactContext,
+            onCompactContext = agentState::compactCurrentContext,
         ) { padding ->
             Box(
                 modifier = Modifier
